@@ -1,4 +1,4 @@
-﻿# Linux_Multithreaded_Client_Server_Application
+﻿# Multithreaded_Linux_Client_Server_Application
 
 A multithreaded TCP client-server application built using **C++17 and Linux socket programming**. The server handles multiple client connections concurrently using worker threads, while mutex-based synchronization protects shared resources and maintains message statistics.
 
