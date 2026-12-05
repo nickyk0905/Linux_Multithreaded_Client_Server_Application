@@ -1,5 +1,7 @@
+
 #include <iostream>
 #include <string>
+#include <cerrno>
 
 #include <sys/socket.h>
 #include <arpa/inet.h>
@@ -7,9 +9,11 @@
 
 using namespace std;
 
+constexpr size_t MAX_MESSAGE_SIZE = 4096;
+
 int main()
 {
-    // 1. Create socket
+    // 1. Create client socket
     int clientSocket = socket(
         AF_INET,
         SOCK_STREAM,
@@ -18,7 +22,7 @@ int main()
 
     if (clientSocket == -1)
     {
-        cerr << "Socket creation failed\n";
+        perror("Socket creation failed");
         return 1;
     }
 
@@ -44,20 +48,29 @@ int main()
             (sockaddr*)&serverAddress,
             sizeof(serverAddress)) == -1)
     {
-        cerr << "Connection failed\n";
+        perror("Connection failed");
         close(clientSocket);
         return 1;
     }
 
     cout << "Connected to server!\n";
     cout << "Type messages. Type 'exit' to disconnect.\n";
+    cout << "Maximum message size: " << MAX_MESSAGE_SIZE << " bytes.\n\n";
+
+    // Persistent buffer for incoming server responses
+    string receiveBuffer;
 
     while (true)
     {
         string message;
 
-        cout << "\nYou: ";
-        getline(cin, message);
+        cout << "You: ";
+
+        if (!getline(cin, message))
+        {
+            cout << "\nInput closed. Disconnecting...\n";
+            break;
+        }
 
         if (message == "exit")
         {
@@ -69,49 +82,136 @@ int main()
             continue;
         }
 
-        // Send message
-        ssize_t bytesSent = send(
-            clientSocket,
-            message.c_str(),
-            message.size(),
-            0
-        );
-
-        if (bytesSent == -1)
+        // Validate outgoing message size
+        if (message.size() > MAX_MESSAGE_SIZE)
         {
-            cerr << "Send failed\n";
-            break;
+            cout << "Message too large! Maximum allowed size is "
+                 << MAX_MESSAGE_SIZE << " bytes.\n\n";
+            continue;
         }
 
-        // Receive response
-        char buffer[1024]{};
+        message += '\n';
 
-        ssize_t bytesReceived = recv(
-            clientSocket,
-            buffer,
-            sizeof(buffer) - 1,
-            0
-        );
+        // Send the complete message
+        size_t totalSent = 0;
 
-        if (bytesReceived > 0)
+        while (totalSent < message.size())
         {
-            buffer[bytesReceived] = '\0';
+            ssize_t bytesSent = send(
+                clientSocket,
+                message.c_str() + totalSent,
+                message.size() - totalSent,
+                MSG_NOSIGNAL
+            );
 
-            cout << "Server: "
-                 << buffer << '\n';
+            if (bytesSent < 0)
+            {
+                if (errno == EINTR)
+                {
+                    continue;
+                }
+
+                if (errno == EPIPE || errno == ECONNRESET ||
+                    errno == ENOTCONN)
+                {
+                    cout << "Server disconnected while sending.\n";
+                }
+                else
+                {
+                    perror("Send failed");
+                }
+
+                close(clientSocket);
+                return 1;
+            }
+
+            if (bytesSent == 0)
+            {
+                cout << "Connection closed while sending.\n";
+                close(clientSocket);
+                return 1;
+            }
+
+            totalSent += bytesSent;
         }
-        else if (bytesReceived == 0)
+
+        // Receive the complete server response
+        char buffer[1024];
+
+        size_t newlinePos = receiveBuffer.find('\n');
+
+        while (newlinePos == string::npos)
         {
-            cout << "Server disconnected.\n";
-            break;
+            // Check whether an incomplete response is oversized
+            if (receiveBuffer.size() > MAX_MESSAGE_SIZE)
+            {
+                cout << "Server response exceeded the maximum "
+                     << "message size. Disconnecting.\n";
+
+                close(clientSocket);
+                return 1;
+            }
+
+            ssize_t bytesReceived = recv(
+                clientSocket,
+                buffer,
+                sizeof(buffer),
+                0
+            );
+
+            if (bytesReceived > 0)
+            {
+                receiveBuffer.append(buffer, bytesReceived);
+                newlinePos = receiveBuffer.find('\n');
+            }
+            else if (bytesReceived == 0)
+            {
+                cout << "Server disconnected normally.\n";
+                close(clientSocket);
+                return 0;
+            }
+            else
+            {
+                if (errno == EINTR)
+                {
+                    continue;
+                }
+
+                if (errno == ECONNRESET)
+                {
+                    cout << "Server connection reset unexpectedly.\n";
+                }
+                else
+                {
+                    perror("Receive failed");
+                }
+
+                close(clientSocket);
+                return 1;
+            }
         }
-        else
+
+        // Validate the complete response
+        if (newlinePos > MAX_MESSAGE_SIZE)
         {
-            cerr << "Receive failed\n";
-            break;
+            cout << "Server response exceeded the maximum "
+                 << "message size. Disconnecting.\n";
+
+            close(clientSocket);
+            return 1;
         }
+
+        // Extract one complete response
+        string response = receiveBuffer.substr(0, newlinePos);
+
+        // Preserve remaining received data
+        receiveBuffer.erase(0, newlinePos + 1);
+
+        cout << "Server: " << response << '\n';
+        cout << '\n';
     }
 
+    // 4. Close client socket
     close(clientSocket);
 
     cout << "Disconnected from server.\n";

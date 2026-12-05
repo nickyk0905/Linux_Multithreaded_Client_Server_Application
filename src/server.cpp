@@ -6,6 +6,7 @@
 #include <mutex>
 #include <csignal>
 #include <cerrno>
+#include <cctype>
 
 #include <sys/socket.h>
 #include <netinet/in.h>
@@ -13,11 +14,11 @@
 
 using namespace std;
 
+constexpr size_t MAX_MESSAGE_SIZE = 4096;
+
 int totalMessages = 0;
 int activeClients = 0;
 
-
-/* Handling Race Condition: Use a mutex to protect shared resources (like totalMessages) from concurrent access by multiple threads. This ensures that only one thread can modify the shared resource at a time, preventing data corruption and ensuring thread safety */
 mutex messageMutex;
 
 
@@ -32,151 +33,229 @@ void handleClient(int clientSocket)
 
     cout << "Worker thread started\n";
 
+    string receiveBuffer;
+
     while (true)
     {
-        char buffer[1024]{};
+        char buffer[1024];
+        bool disconnected = false;
 
-        ssize_t bytesReceived = recv(
-            clientSocket,
-            buffer,
-            sizeof(buffer) - 1,
-            0
-        );
+        size_t newlinePos = receiveBuffer.find('\n');
 
-        if (bytesReceived > 0)
+        // Receive data until a complete message is available
+        while (newlinePos == string::npos)
         {
-            buffer[bytesReceived] = '\0';
-
-            string message(buffer);
-
+            // Reject an oversized incomplete message
+            if (receiveBuffer.size() > MAX_MESSAGE_SIZE)
             {
-                lock_guard<mutex> lock(messageMutex);
+                cout << "Client sent an oversized message. "
+                     << "Disconnecting client.\n";
 
-                totalMessages++;
-
-                cout << "Total messages received: "
-                    << totalMessages << '\n';
+                disconnected = true;
+                break;
             }
 
-            for (char &ch : message)
-            {
-                ch = tolower(static_cast<unsigned char>(ch));
-            }
+            ssize_t bytesReceived = recv(
+                clientSocket,
+                buffer,
+                sizeof(buffer),
+                0
+            );
 
-            cout << "Client says: " << buffer << '\n';
-
-            string response;
-            
-            if (message == "hi!" || message == "hello" || message == "hey")
+            if (bytesReceived > 0)
             {
-                response = "Hey there! Nice to hear from you.";
+                receiveBuffer.append(buffer, bytesReceived);
+                newlinePos = receiveBuffer.find('\n');
             }
-            else if (message == "how are you?")
+            else if (bytesReceived == 0)
             {
-                response = "I am doing great! Thanks for asking. How about you?";
-            }
-            else if (message == "i am good" || message == "i am fine")
-            {
-                response = "Glad to hear that! What are you up to today?";
-            }
-            else if (message == "what are you doing?")
-            {
-                response = "I am handling your request on the server!";
-            }
-            else if (message == "who are you?")
-            {
-                response = "I am your multithreaded C++ server.";
-            }
-            else if (message == "what is your name?")
-            {
-                response = "You can call me ServerBot!";
-            }
-            else if (message == "nice to meet you")
-            {
-                response = "Likewise! Happy to connect with you.";
-            }
-            else if (message == "thank you" || message == "thanks")
-            {
-                response = "You're most welcome!";
-            }
-            else if (message == "good morning")
-            {
-                response = "Good morning! Hope you have a wonderful day.";
-            }
-            else if (message == "good night")
-            {
-                response = "Good night! Take care.";
-            }
-            else if (message == "where are you?")
-            {
-                response = "I am running on your Linux server.";
-            }
-            else if (message == "are you busy?")
-            {
-                response = "Never too busy for a client request!";
-            }
-            else if (message == "tell me a joke")
-            {
-                response = "Why do programmers prefer dark mode? Because light attracts bugs!";
-            }
-            else if (message == "do you like programming?")
-            {
-                response = "Absolutely! Especially C++ and multithreading.";
-            }
-            else if (message == "bye" || message == "goodbye")
-            {
-                response = "Goodbye! It was nice talking to you.";
-            }
-            else if (message == "help")
-            {
-                response = "Try saying hello, asking how I am, or requesting a joke!";
+                cout << "Client disconnected normally\n";
+                disconnected = true;
+                break;
             }
             else
             {
-                response = "I am not sure how to respond to that. Tell me something else!";
-            }
-
-
-            size_t totalSent = 0;
-
-            while (totalSent < response.size())
-            {
-                ssize_t bytesSent = send(
-                    clientSocket,
-                    response.c_str() + totalSent,
-                    response.size() - totalSent,
-                    0
-                );
-
-                if (bytesSent <= 0)
+                if (errno == EINTR)
                 {
-                    perror("Send failed");
-                    break;
+                    continue;
                 }
 
-                totalSent += bytesSent;
-            }
+                if (errno == ECONNRESET)
+                {
+                    cout << "Client connection reset unexpectedly\n";
+                }
+                else
+                {
+                    perror("Receive failed");
+                }
 
-            if (totalSent < response.size())
-            {
+                disconnected = true;
                 break;
             }
-            cout << "Response sent\n";
         }
-        else if (bytesReceived == 0)
+
+        if (disconnected)
         {
-            cout << "Client disconnected\n";
             break;
+        }
+
+        // Reject an oversized complete message
+        if (newlinePos > MAX_MESSAGE_SIZE)
+        {
+            cout << "Client sent an oversized message. "
+                 << "Disconnecting client.\n";
+
+            break;
+        }
+
+        // Extract one complete message
+        string message = receiveBuffer.substr(0, newlinePos);
+
+        receiveBuffer.erase(0, newlinePos + 1);
+
+        {
+            lock_guard<mutex> lock(messageMutex);
+
+            totalMessages++;
+
+            cout << "Total messages received: "
+                 << totalMessages << '\n';
+        }
+
+        for (char &ch : message)
+        {
+            ch = tolower(static_cast<unsigned char>(ch));
+        }
+
+        cout << "Client says: " << message << '\n';
+
+        string response;
+
+        if (message == "hi!" || message == "hello" || message == "hey")
+        {
+            response = "Hey there! Nice to hear from you.";
+        }
+        else if (message == "how are you?")
+        {
+            response = "I am doing great! Thanks for asking. How about you?";
+        }
+        else if (message == "i am good" || message == "i am fine")
+        {
+            response = "Glad to hear that! What are you up to today?";
+        }
+        else if (message == "what are you doing?")
+        {
+            response = "I am handling your request on the server!";
+        }
+        else if (message == "who are you?")
+        {
+            response = "I am your multithreaded C++ server.";
+        }
+        else if (message == "what is your name?")
+        {
+            response = "You can call me ServerBot!";
+        }
+        else if (message == "nice to meet you")
+        {
+            response = "Likewise! Happy to connect with you.";
+        }
+        else if (message == "thank you" || message == "thanks")
+        {
+            response = "You're most welcome!";
+        }
+        else if (message == "good morning")
+        {
+            response = "Good morning! Hope you have a wonderful day.";
+        }
+        else if (message == "good night")
+        {
+            response = "Good night! Take care.";
+        }
+        else if (message == "where are you?")
+        {
+            response = "I am running on your Linux server.";
+        }
+        else if (message == "are you busy?")
+        {
+            response = "Never too busy for a client request!";
+        }
+        else if (message == "tell me a joke")
+        {
+            response = "Why do programmers prefer dark mode? Because light attracts bugs!";
+        }
+        else if (message == "do you like programming?")
+        {
+            response = "Absolutely! Especially C++ and multithreading.";
+        }
+        else if (message == "bye" || message == "goodbye" || message == "good bye")
+        {
+            response = "Goodbye! It was nice talking to you.";
+        }
+        else if (message == "help")
+        {
+            response = "Try saying hello, asking how I am, or requesting a joke!";
         }
         else
         {
-            perror("Receive failed");
+            response = "I am not sure how to respond to that. Tell me something else!";
+        }
+
+        response += '\n';
+
+        // Send the complete response
+        size_t totalSent = 0;
+
+        while (totalSent < response.size())
+        {
+            ssize_t bytesSent = send(
+                clientSocket,
+                response.c_str() + totalSent,
+                response.size() - totalSent,
+                MSG_NOSIGNAL
+            );
+
+            if (bytesSent < 0)
+            {
+                if (errno == EINTR)
+                {
+                    continue;
+                }
+
+                if (errno == EPIPE || errno == ECONNRESET ||
+                    errno == ENOTCONN)
+                {
+                    cout << "Client disconnected while sending response\n";
+                }
+                else
+                {
+                    perror("Send failed");
+                }
+
+                disconnected = true;
+                break;
+            }
+
+            if (bytesSent == 0)
+            {
+                cout << "Send returned zero. Closing client connection\n";
+                disconnected = true;
+                break;
+            }
+
+            totalSent += bytesSent;
+        }
+
+        if (disconnected)
+        {
             break;
         }
+
+        cout << "Response sent\n";
     }
 
     {
         lock_guard<mutex> lock(messageMutex);
+
         activeClients--;
 
         cout << "Active clients: " << activeClients << '\n';
@@ -190,7 +269,7 @@ void handleClient(int clientSocket)
 
 volatile sig_atomic_t stopServer = 0;
 
-void handleSignal(int signal)
+void handleSignal(int)
 {
     stopServer = 1;
 }
@@ -209,7 +288,7 @@ int main()
 
     if (serverSocket == -1)
     {
-        cerr << "Socket creation failed\n";
+        perror("Socket creation failed");
         return 1;
     }
 
@@ -226,7 +305,7 @@ int main()
             (sockaddr*)&serverAddress,
             sizeof(serverAddress)) == -1)
     {
-        cerr << "Bind failed\n";
+        perror("Bind failed");
         close(serverSocket);
         return 1;
     }
@@ -234,12 +313,13 @@ int main()
     // 4. Listen
     if (listen(serverSocket, 5) == -1)
     {
-        cerr << "Listen failed\n";
+        perror("Listen failed");
         close(serverSocket);
         return 1;
     }
 
     cout << "Server listening on port 8080...\n";
+    cout << "Maximum message size: " << MAX_MESSAGE_SIZE << " bytes.\n";
 
     // Register SIGINT handler for Ctrl+C
     struct sigaction action{};
@@ -264,6 +344,11 @@ int main()
             if (errno == EINTR && stopServer)
             {
                 break;
+            }
+
+            if (errno == EINTR)
+            {
+                continue;
             }
 
             perror("Accept failed");
