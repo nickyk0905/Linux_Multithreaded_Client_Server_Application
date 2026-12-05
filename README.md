@@ -1,31 +1,29 @@
-﻿# Multithreaded_Linux_Client_Server_Application
+# Multithreaded Linux Client-Server Application
 
-A multithreaded TCP client-server application built using **C++17 and Linux socket programming**. The server handles multiple client connections concurrently using worker threads, while mutex-based synchronization protects shared resources and maintains message statistics.
+A multithreaded TCP client-server application developed in C++ on Linux using POSIX sockets and the C++ Standard Thread Library. The server handles multiple client connections concurrently using dedicated worker threads, processes incoming messages, sends appropriate responses, and maintains shared server statistics with thread synchronization.
 
-## Features
+## 🚀 Features
 
-- **TCP Socket Communication:** Establishes client-server connections using Linux/POSIX sockets.
-- **Multiple Client Support:** Accepts multiple clients simultaneously.
-- **Multithreading:** Creates a separate worker thread to handle each connected client.
-- **Two-Way Communication:** Supports sending messages from clients and receiving responses from the server.
-- **Interactive Responses:** Responds to different client messages using predefined response logic.
-- **Case-Insensitive Messages:** Processes client messages without case sensitivity.
-- **Thread Synchronization:** Uses `std::mutex` and `std::lock_guard` to protect shared resources.
-- **Message Tracking:** Maintains the total number of messages received and currently active clients.
-- **Graceful Shutdown:** Handles `Ctrl+C` using `SIGINT` and joins worker threads during server shutdown.
+- **TCP Socket Communication:** Establishes reliable client-server communication using TCP sockets.
+- **Concurrent Client Handling:** Supports multiple clients connecting to the server simultaneously.
+- **Multithreading:** Creates a dedicated worker thread to handle each connected client.
+- **Message Processing:** Receives client messages and generates responses based on predefined commands.
+- **Thread Synchronization:** Uses `std::mutex` and `std::lock_guard` to protect shared resources from race conditions.
+- **Server Statistics:** Maintains and displays the total number of messages received and currently active clients.
+- **Connection Management:** Handles client connections, normal disconnections, and worker thread completion.
+- **Graceful Shutdown:** Handles server termination and performs shutdown cleanup.
 
-## Technologies Used
+## 🛠️ Technologies Used
 
-- C++17
-- Linux
-- TCP/IP
-- POSIX Socket API
-- Multithreading (`std::thread`)
-- Mutex and Synchronization
-- Makefile
-- Git
+- **Language:** C++
+- **Operating System:** Linux (Ubuntu / WSL)
+- **Networking:** TCP/IP, POSIX Sockets
+- **Concurrency:** C++ Multithreading (`std::thread`)
+- **Synchronization:** `std::mutex`, `std::lock_guard`
+- **System APIs:** Linux socket APIs
+- **Build Tools:** g++, Make
 
-## Project Structure
+## 📂 Project Structure
 
 ```text
 MultithreadedClientServer/
@@ -35,95 +33,141 @@ MultithreadedClientServer/
 │   └── client.cpp
 │
 ├── Makefile
+│
 └── README.md
 ```
 
-## How to Build
+## ⚙️ Prerequisites
+
+Ensure the following tools are installed:
+
+- Linux / Ubuntu / WSL
+- GCC / G++ compiler
+- GNU Make
+
+Install the required tools:
+
+```bash
+sudo apt update
+sudo apt install build-essential
+```
+
+## 🔨 Build Instructions
 
 Clone the repository:
 
 ```bash
-git clone <your-repository-url>
-cd MultithreadedClientServer
+git clone https://github.com/nickyk0905/Linux_Multithreaded_Client_Server_Application.git
 ```
 
-Compile the project:
+Navigate to the project directory:
+
+```bash
+cd Linux_Multithreaded_Client_Server_Application
+```
+
+Compile the application:
 
 ```bash
 make
 ```
 
-## How to Run
+## ▶️ Running the Application
 
-**1. Start the server**
+### 1. Start the Server
 
-Open a terminal and run:
+Open a terminal and execute:
 
 ```bash
 ./server
 ```
 
-Expected output:
+The server starts listening for incoming client connections on port **8080**.
 
-```text
-Server listening on port 8080...
-```
+### 2. Start the Client
 
-**2. Start the client**
-
-Open another terminal and run:
+Open another terminal and execute:
 
 ```bash
 ./client
 ```
 
-You can open multiple terminals and run additional clients to test concurrent connections.
+Multiple client instances can be started in separate terminals to test concurrent connections.
 
-**3. Stop the server**
+### 3. Exchange Messages
 
-Press `Ctrl+C` in the server terminal to initiate shutdown.
+Once connected, enter messages in the client terminal.
 
-## Example Execution
+The server processes incoming messages and sends responses based on predefined commands.
 
-**Server Output**
-
-```text
-Server listening on port 8080...
-Client connected
-Active clients: 1
-Worker thread started
-Total messages received: 1
-Client says: Hello Server!
-Response sent
-Client disconnected
-Active clients: 0
-Worker thread finished
-```
-
-**Client Output**
+Type:
 
 ```text
-Connected to server!
-Message sent: Hello Server!
-Server response: Hey there! Nice to hear from you.
+exit
 ```
 
-## Concepts Demonstrated
+to disconnect a client.
 
-- TCP client-server architecture
-- Socket creation, binding, listening, accepting and connecting
-- Concurrent client handling
-- Thread creation and management
-- Race conditions and data protection
-- Mutex-based synchronization
-- Shared resource management
-- Signal handling and graceful shutdown
-- Linux system calls and debugging
+## 🔄 Example Commands
 
-## Project Status
+The server supports predefined message handling, including:
 
-**Currently under development.** Further improvements are planned around reliable socket communication, connection handling, error management, and testing.
+| Client Message | Server Response |
+|---|---|
+| hi / hello | Greeting response |
+| how are you | Status response |
+| what are you doing | Activity response |
+| who are you | Server identification response |
+| Other messages | Default response |
 
-## Learning Objective
+## 🧵 Multithreading and Synchronization
 
-The objective of this project is to gain practical experience with Linux system programming, network communication, multithreading, concurrency, synchronization, and resource management using C++.
+The server uses a separate worker thread for each connected client.
+
+Shared server statistics are protected using mutex-based synchronization:
+
+- `std::thread` – Creates worker threads for client connections.
+- `std::mutex` – Protects shared variables.
+- `std::lock_guard` – Provides automatic mutex locking and unlocking using RAII.
+
+This helps prevent race conditions when multiple clients communicate with the server simultaneously.
+
+## 📊 Server Monitoring
+
+The server tracks and displays:
+
+- Number of active client connections.
+- Total messages received.
+- Client connection and disconnection events.
+- Worker thread creation and completion.
+- Server shutdown messages.
+
+## 🎯 Learning Outcomes
+
+Through this project, I gained practical experience with:
+
+- TCP/IP networking and socket programming.
+- Client-server architecture.
+- Multithreaded application development in C++.
+- Concurrent client connection handling.
+- Thread synchronization and shared resource management.
+- Race condition prevention.
+- Linux system programming and debugging.
+
+## 🔮 Future Improvements
+
+- Dynamic thread pool implementation.
+- Improved message protocol and command handling.
+- Client authentication.
+- Non-blocking I/O using `poll()` or `epoll()`.
+- More robust error handling and connection recovery.
+
+## 👨‍💻 Author
+
+**Nicky Kumari**
+
+- GitHub: https://github.com/nickyk0905
+
+---
+
+*Developed as a hands-on C++ Linux system programming project to explore socket programming, multithreading, concurrency, and synchronization.*
