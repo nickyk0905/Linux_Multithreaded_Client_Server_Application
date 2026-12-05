@@ -7,6 +7,7 @@
 #include <csignal>
 #include <cerrno>
 #include <cctype>
+#include <algorithm>
 
 #include <sys/socket.h>
 #include <netinet/in.h>
@@ -20,6 +21,8 @@ int totalMessages = 0;
 int activeClients = 0;
 
 mutex messageMutex;
+
+vector<int> activeClientSockets;
 
 
 void handleClient(int clientSocket)
@@ -45,7 +48,6 @@ void handleClient(int clientSocket)
         // Receive data until a complete message is available
         while (newlinePos == string::npos)
         {
-            // Reject an oversized incomplete message
             if (receiveBuffer.size() > MAX_MESSAGE_SIZE)
             {
                 cout << "Client sent an oversized message. "
@@ -258,6 +260,16 @@ void handleClient(int clientSocket)
 
         activeClients--;
 
+        // Remove this socket from the connected-client list
+        activeClientSockets.erase(
+            remove(
+                activeClientSockets.begin(),
+                activeClientSockets.end(),
+                clientSocket
+            ),
+            activeClientSockets.end()
+        );
+
         cout << "Active clients: " << activeClients << '\n';
     }
 
@@ -319,7 +331,8 @@ int main()
     }
 
     cout << "Server listening on port 8080...\n";
-    cout << "Maximum message size: " << MAX_MESSAGE_SIZE << " bytes.\n";
+    cout << "Maximum message size: "
+         << MAX_MESSAGE_SIZE << " bytes.\n";
 
     // Register SIGINT handler for Ctrl+C
     struct sigaction action{};
@@ -357,13 +370,32 @@ int main()
 
         cout << "Client connected\n";
 
+        {
+            lock_guard<mutex> lock(messageMutex);
+            activeClientSockets.push_back(clientSocket);
+        }
+
         clientThreads.emplace_back(handleClient, clientSocket);
     }
 
-    cout << "Server shutting down...\n";
+    cout << "\nServer shutting down...\n";
 
+    // 6. Close the communication on all connected client sockets
+    {
+        lock_guard<mutex> lock(messageMutex);
+
+        cout << "Closing active client connections...\n";
+
+        for (int clientSocket : activeClientSockets)
+        {
+            shutdown(clientSocket, SHUT_RDWR);
+        }
+    }
+
+    // 7. Close the listening socket
     close(serverSocket);
 
+    // 8. Wait for all worker threads to finish
     for (thread &clientThread : clientThreads)
     {
         if (clientThread.joinable())
